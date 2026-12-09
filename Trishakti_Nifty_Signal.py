@@ -243,6 +243,69 @@ if ACCESS_TOKEN:
 
                 option_df = pd.DataFrame(rows)
                 option_df = option_df.sort_values("STRIKE")
+                
+                # OI ANALYSIS
+                option_df["CE OI"] = pd.to_numeric(
+                    option_df["CE OI"], errors="coerce"
+                ).fillna(0)
+
+                option_df["PE OI"] = pd.to_numeric(
+                    option_df["PE OI"], errors="coerce"
+                ).fillna(0)
+
+                total_ce_oi = option_df["CE OI"].sum()
+                total_pe_oi = option_df["PE OI"].sum()
+
+                max_ce = option_df.loc[
+                    option_df["CE OI"].idxmax()
+                ]
+
+                max_pe = option_df.loc[
+                    option_df["PE OI"].idxmax()
+                ]
+
+                spot = option_data[0].get(
+                    "underlying_spot_price"
+                )
+
+                st.subheader("📊 TRISHAKTI OI ANALYSIS")
+
+                c1, c2, c3 = st.columns(3)
+
+                c1.metric("Total CE OI", f"{total_ce_oi:,.0f}")
+                c2.metric("Total PE OI", f"{total_pe_oi:,.0f}")
+
+                pcr = (
+                    total_pe_oi / total_ce_oi
+                    if total_ce_oi > 0 else 0
+                )
+
+                c3.metric("PCR", f"{pcr:.2f}")
+
+                st.write(
+                    "Highest CE OI Strike:",
+                    max_ce["STRIKE"]
+                )
+
+                st.write(
+                    "Highest PE OI Strike:",
+                    max_pe["STRIKE"]
+                )
+
+                if spot is not None:
+                    atm = option_df.iloc[
+                        (option_df["STRIKE"] - float(spot)).abs().argmin()
+                    ]["STRIKE"]
+
+                    st.metric("ATM STRIKE", f"{atm:.0f}")
+
+                if pcr > 1:
+                    st.success("Put OI higher - Bullish support bias")
+                elif 0 < pcr < 1:
+                    st.warning("Call OI higher - Bearish resistance bias")
+                else:
+                    st.info("OI bias unavailable")
+
 
                 st.success("Option Chain Loaded Successfully")
 
