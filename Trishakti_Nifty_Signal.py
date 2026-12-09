@@ -4,6 +4,7 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import requests
 
 st.set_page_config(
     page_title="Trishakti Nifty Signal System",
@@ -11,6 +12,7 @@ st.set_page_config(
     layout="wide"
 )
 
+# UPSTOX TOKEN
 ACCESS_TOKEN = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
 
 st.title("📈 TRISHAKTI NIFTY SIGNAL SYSTEM")
@@ -24,6 +26,7 @@ else:
 st.divider()
 
 
+# NIFTY MARKET DATA
 @st.cache_data(ttl=60)
 def get_data():
     df = yf.download(
@@ -46,6 +49,7 @@ def get_data():
 if st.button("🔄 REFRESH MARKET DATA"):
     st.cache_data.clear()
 
+
 try:
     df = get_data()
 
@@ -55,6 +59,7 @@ try:
 
     close = df["Close"]
 
+    # EMA
     df["EMA9"] = close.ewm(
         span=9,
         adjust=False
@@ -65,15 +70,16 @@ try:
         adjust=False
     ).mean()
 
+    # RSI
     delta = close.diff()
 
     gain = delta.clip(lower=0).rolling(14).mean()
     loss = (-delta.clip(upper=0)).rolling(14).mean()
 
     rs = gain / loss.replace(0, np.nan)
-
     df["RSI"] = 100 - (100 / (1 + rs))
 
+    # ATR
     high_low = df["High"] - df["Low"]
     high_close = (df["High"] - close.shift()).abs()
     low_close = (df["Low"] - close.shift()).abs()
@@ -99,6 +105,7 @@ try:
         st.warning("Indicators are not ready. Refresh later.")
         st.stop()
 
+    # MARKET OVERVIEW
     st.subheader("MARKET OVERVIEW")
 
     col1, col2, col3 = st.columns(3)
@@ -109,6 +116,7 @@ try:
 
     st.divider()
 
+    # TRADING SIGNAL
     bullish = (
         price > ema9 > ema21
         and 52 < rsi < 70
@@ -127,21 +135,18 @@ try:
         signal = "BUY CE"
         stoploss = price - atr
         target = price + (1.5 * atr)
-
         st.success("🟢 BULLISH - BUY CE BIAS")
 
     elif bearish:
         signal = "BUY PE"
         stoploss = price + atr
         target = price - (1.5 * atr)
-
         st.error("🔴 BEARISH - BUY PE BIAS")
 
     else:
         signal = "NO TRADE TODAY"
         stoploss = None
         target = None
-
         st.warning("🟡 NO TRADE TODAY")
 
     st.write("Market: NIFTY 50")
@@ -155,6 +160,7 @@ try:
 
     st.divider()
 
+    # MARKET INDICATORS
     st.subheader("MARKET INDICATORS")
 
     st.write(f"EMA 9: {ema9:.2f}")
@@ -166,11 +172,92 @@ try:
         df[["Close", "EMA9", "EMA21"]]
     )
 
+    st.divider()
+
+    # UPSTOX OPTION CHAIN
+    st.subheader("UPSTOX NIFTY OPTION CHAIN")
+
+    if ACCESS_TOKEN:
+
+        try:
+            url = "https://api.upstox.com/v2/option/chain"
+
+            params = {
+                "instrument_key": "NSE_INDEX|Nifty 50",
+                "expiry_date": "current_week"
+            }
+
+            headers = {
+                "Accept": "application/json",
+                "Authorization": f"Bearer {ACCESS_TOKEN}"
+            }
+
+            response = requests.get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=20
+            )
+
+            if response.status_code == 200:
+
+                option_data = response.json().get("data", [])
+
+                rows = []
+
+                for item in option_data:
+
+                    call = item.get("call_options") or {}
+                    put = item.get("put_options") or {}
+
+                    call_md = call.get("market_data") or {}
+                    put_md = put.get("market_data") or {}
+
+                    rows.append({
+                        "CE OI": call_md.get("oi"),
+                        "CE LTP": call_md.get("ltp"),
+                        "STRIKE": item.get("strike_price"),
+                        "PE LTP": put_md.get("ltp"),
+                        "PE OI": put_md.get("oi"),
+                        "PCR": item.get("pcr")
+                    })
+
+                if rows:
+                    option_df = pd.DataFrame(rows)
+
+                    option_df = option_df.sort_values(
+                        "STRIKE"
+                    )
+
+                    st.dataframe(
+                        option_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                else:
+                    st.warning("Option Chain data is empty.")
+
+            else:
+                st.error(
+                    f"Upstox API Error: {response.status_code}"
+                )
+                st.write(response.text)
+
+        except Exception as e:
+            st.error("Option Chain connection failed.")
+            st.write(str(e))
+
+    else:
+        st.warning("Upstox token missing.")
+
+    st.divider()
+
     st.caption(
         "Educational signals only. Data may be delayed. "
-        "Strike is indicative ATM. Entry, SL and Target "
-        "are NIFTY spot levels, NOT option premiums. "
-        "Upstox option chain integration is pending. "
+        "Entry, SL and Target are NIFTY spot levels, "
+        "NOT option premiums. "
+        "Option Chain data depends on Upstox API access. "
         "No automatic orders."
     )
 
