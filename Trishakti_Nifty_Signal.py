@@ -3,6 +3,8 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+ACCESS_TOKEN = 
+st.secrets["UPSTOX_ACCESS_TOKEN"]
 
 st.set_page_config(
     page_title="Trishakti Nifty Signal System",
