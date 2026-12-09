@@ -201,7 +201,8 @@ try:
 
             if response.status_code == 200:
 
-                option_data = response.json().get("data", [])
+                api_result = response.json()
+st.write(api_result)
 
                 rows = []
 
