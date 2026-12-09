@@ -5,6 +5,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
+from datetime import date
 
 st.set_page_config(
     page_title="Trishakti Nifty Signal System",
@@ -13,6 +14,8 @@ st.set_page_config(
 )
 
 ACCESS_TOKEN = st.secrets.get("UPSTOX_ACCESS_TOKEN", "")
+BASE_URL = "https://api.upstox.com/v2"
+INSTRUMENT = "NSE_INDEX|Nifty 50"
 
 st.title("📈 TRISHAKTI NIFTY SIGNAL SYSTEM")
 st.caption("NIFTY 50 Technical Analysis & Option Chain")
@@ -51,16 +54,10 @@ try:
     df = get_data()
 
     if df is not None and len(df) >= 30:
-
         close = df["Close"]
 
-        df["EMA9"] = close.ewm(
-            span=9, adjust=False
-        ).mean()
-
-        df["EMA21"] = close.ewm(
-            span=21, adjust=False
-        ).mean()
+        df["EMA9"] = close.ewm(span=9, adjust=False).mean()
+        df["EMA21"] = close.ewm(span=21, adjust=False).mean()
 
         delta = close.diff()
         gain = delta.clip(lower=0).rolling(14).mean()
@@ -151,71 +148,114 @@ if ACCESS_TOKEN:
 
     if st.button("🔄 LOAD OPTION CHAIN"):
 
+        headers = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {ACCESS_TOKEN}"
+        }
+
         try:
-            url = "https://api.upstox.com/v2/option/chain"
+            # STEP 1: GET AVAILABLE OPTION CONTRACTS
+            contract_url = f"{BASE_URL}/option/contract"
 
-            params = {
-                "instrument_key": "NSE_INDEX|Nifty 50",
-                "expiry_date": "current_week"
-            }
-
-            headers = {
-                "Accept": "application/json",
-                "Authorization": f"Bearer {ACCESS_TOKEN}"
-            }
-
-            response = requests.get(
-                url,
-                params=params,
+            contract_response = requests.get(
+                contract_url,
+                params={"instrument_key": INSTRUMENT},
                 headers=headers,
-                timeout=20
+                timeout=25
             )
 
-            if response.status_code == 200:
+            if contract_response.status_code != 200:
+                st.error(
+                    f"Contracts API Error: {contract_response.status_code}"
+                )
+                st.write(contract_response.text)
+                st.stop()
 
-                result = response.json()
-                option_data = result.get("data", [])
+            contract_result = contract_response.json()
+            contracts = contract_result.get("data", [])
 
-                if option_data:
+            if not contracts:
+                st.warning("No active NIFTY option contracts returned.")
+                st.json(contract_result)
+                st.stop()
 
-                    rows = []
+            # STEP 2: FIND NEAREST AVAILABLE EXPIRY
+            today = date.today()
 
-                    for item in option_data:
+            expiries = sorted({
+                item.get("expiry")
+                for item in contracts
+                if item.get("expiry")
+                and date.fromisoformat(item["expiry"]) >= today
+            })
 
-                        call = item.get("call_options") or {}
-                        put = item.get("put_options") or {}
+            if not expiries:
+                st.warning("No upcoming expiry found.")
+                st.stop()
 
-                        call_md = call.get("market_data") or {}
-                        put_md = put.get("market_data") or {}
+            selected_expiry = expiries[0]
 
-                        rows.append({
-                            "CE OI": call_md.get("oi"),
-                            "CE LTP": call_md.get("ltp"),
-                            "STRIKE": item.get("strike_price"),
-                            "PE LTP": put_md.get("ltp"),
-                            "PE OI": put_md.get("oi"),
-                            "PCR": item.get("pcr")
-                        })
+            st.info(f"Selected NIFTY Expiry: {selected_expiry}")
 
-                    option_df = pd.DataFrame(rows)
-                    option_df = option_df.sort_values("STRIKE")
+            # STEP 3: GET OPTION CHAIN
+            chain_url = f"{BASE_URL}/option/chain"
 
-                    st.success("Option Chain Loaded Successfully")
+            chain_response = requests.get(
+                chain_url,
+                params={
+                    "instrument_key": INSTRUMENT,
+                    "expiry_date": selected_expiry
+                },
+                headers=headers,
+                timeout=25
+            )
 
-                    st.dataframe(
-                        option_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
+            if chain_response.status_code != 200:
+                st.error(
+                    f"Option Chain API Error: {chain_response.status_code}"
+                )
+                st.write(chain_response.text)
+                st.stop()
 
-                else:
-                    st.warning("Option Chain data is empty.")
-                    st.write("API response:")
-                    st.json(result)
+            result = chain_response.json()
+            option_data = result.get("data", [])
+
+            if option_data:
+
+                rows = []
+
+                for item in option_data:
+
+                    call = item.get("call_options") or {}
+                    put = item.get("put_options") or {}
+
+                    call_md = call.get("market_data") or {}
+                    put_md = put.get("market_data") or {}
+
+                    rows.append({
+                        "CE OI": call_md.get("oi"),
+                        "CE LTP": call_md.get("ltp"),
+                        "STRIKE": item.get("strike_price"),
+                        "PE LTP": put_md.get("ltp"),
+                        "PE OI": put_md.get("oi"),
+                        "PCR": item.get("pcr")
+                    })
+
+                option_df = pd.DataFrame(rows)
+                option_df = option_df.sort_values("STRIKE")
+
+                st.success("Option Chain Loaded Successfully")
+
+                st.dataframe(
+                    option_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
 
             else:
-                st.error(f"Upstox API Error: {response.status_code}")
-                st.write(response.text)
+                st.warning("Option Chain data is empty.")
+                st.write("API response:")
+                st.json(result)
 
         except Exception as e:
             st.error("Option Chain connection failed.")
