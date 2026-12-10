@@ -337,3 +337,38 @@ st.caption(
     "Entry, Stop Loss and Target are NIFTY spot levels, "
     "not option premiums. Verify data before making decisions."
 )
+st.divider()
+st.header("📈 TRISHAKTI SIGNAL ENGINE")
+
+if st.button("GENERATE NIFTY SIGNAL"):
+
+    nifty = yf.download(
+        "^NSEI",
+        period="5d",
+        interval="5m",
+        progress=False
+    )
+
+    if not nifty.empty:
+        close = nifty["Close"].dropna()
+
+        ema_9 = close.ewm(span=9).mean()
+        ema_21 = close.ewm(span=21).mean()
+
+        current_price = float(close.iloc[-1])
+
+        if ema_9.iloc[-1] > ema_21.iloc[-1]:
+            st.success("BULLISH MARKET")
+            st.subheader("BUY CE")
+        elif ema_9.iloc[-1] < ema_21.iloc[-1]:
+            st.error("BEARISH MARKET")
+            st.subheader("BUY PE")
+        else:
+            st.warning("NO TRADE")
+
+        st.metric("NIFTY Spot Price", round(current_price, 2))
+        st.metric("EMA 9", round(float(ema_9.iloc[-1]), 2))
+        st.metric("EMA 21", round(float(ema_21.iloc[-1]), 2))
+
+    else:
+        st.warning("NIFTY data not available.")
