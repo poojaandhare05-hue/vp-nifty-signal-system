@@ -1,4 +1,4 @@
-
+market_ready = False
 st.divider()
 st.header("3. TRISHAKTI ADVANCED SIGNAL ENGINE")
 
